@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Canva Presenter — экран для показа презентаций</title>
+  <meta name="description" content="Вставьте ссылку на презентацию Canva — и показывайте её в полноэкранном режиме. С автосохранением ссылки в localStorage и адаптацией под смартфоны." />
+  <meta name="theme-color" content="#0f1b2b" />
+  <style>
+    :root{
+      --bg:#0f1b2b; --panel:#13243a; --text:#eaf0f8; --muted:#a7b4c8; --gold:#d4af37; --accent:#49b6ff;
+      --danger:#ff6b6b; --ok:#36d399; --shadow:0 18px 40px rgba(0,0,0,.35);
+      --header-h:72px; --radius:16px;
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%}
+    body{margin:0;background:linear-gradient(180deg,#0b1522,#0f1b2b 40%,#0b1522);color:var(--text);font:16px/1.45 system-ui, -apple-system, Segoe UI, Roboto, Inter, "Helvetica Neue", Arial, "Noto Sans", sans-serif}
+
+    .app{min-height:100dvh;display:grid;grid-template-rows:var(--header-h) 1fr}
+
+    header{
+      display:flex;align-items:center;gap:.8rem;padding:.6rem .9rem;background:rgba(19,36,58,.9);backdrop-filter:saturate(120%) blur(8px);
+      box-shadow:var(--shadow);position:sticky;top:0;z-index:5
+    }
+    .brand{display:flex;align-items:center;gap:.65rem;white-space:nowrap}
+    .brand .dot{width:12px;height:12px;border-radius:50%;background:conic-gradient(from 180deg,var(--gold),var(--accent));box-shadow:0 0 0 3px rgba(212,175,55,.2)}
+    .brand h1{font-size:1.05rem;margin:0}
+
+    .bar{display:flex;gap:.5rem;align-items:center;flex:1;min-width:0}
+    .input{position:relative;flex:1;min-width:180px}
+    .input input{
+      width:100%;padding:.85rem 3.2rem .85rem 1rem;border-radius:999px;border:1px solid rgba(255,255,255,.08);
+      background:#0c1928;color:var(--text);outline:none;box-shadow:inset 0 0 0 2px rgba(73,182,255,.08);
+    }
+    .input .paste{position:absolute;right:2.6rem;top:50%;transform:translateY(-50%);font-size:.9rem;color:var(--muted);cursor:pointer}
+    .input .go{position:absolute;right:.3rem;top:.3rem;bottom:.3rem;border:none;border-radius:999px;padding:0 .95rem;background:var(--accent);color:#00111f;font-weight:700;cursor:pointer}
+
+    .controls{display:flex;gap:.4rem;flex-wrap:wrap}
+    .btn{background:#0c1928;border:1px solid rgba(255,255,255,.1);color:var(--text);padding:.6rem .8rem;border-radius:12px;cursor:pointer}
+    .btn:hover{border-color:rgba(255,255,255,.2)}
+    .btn.accent{background:var(--accent);color:#00111f;font-weight:700;border:none}
+    .btn.gold{background:linear-gradient(180deg,#edd481,#d4af37);color:#231a00;border:none}
+    .btn.ghost{background:transparent;border-color:rgba(255,255,255,.18)}
+
+    main{position:relative}
+    .stage{position:absolute;inset:0;padding:.6rem}
+    .frame{position:absolute;inset:.6rem;border-radius:var(--radius);overflow:hidden;background:#000;border:1px solid rgba(255,255,255,.08)}
+    iframe{width:100%;height:100%;border:0;display:block;background:#000}
+
+    /* Side drawer (saved list) */
+    .drawer{position:fixed;inset:var(--header-h) 0 0 auto;width:380px;max-width:92vw;background:rgba(10,18,30,.98);border-left:1px solid rgba(255,255,255,.08);transform:translateX(100%);transition:transform .25s ease;z-index:6;display:flex;flex-direction:column}
+    .drawer.open{transform:translateX(0)}
+    .drawer h3{margin:1rem 1rem .5rem;font-size:1rem;color:var(--muted)}
+    .list{flex:1;overflow:auto;padding:.2rem .6rem 1rem}
+    .card{border:1px solid rgba(255,255,255,.08);border-radius:12px;padding:.7rem .8rem;margin:.5rem;background:#0c1928;display:grid;grid-template-columns:1fr auto;gap:.6rem;align-items:center}
+    .card small{color:var(--muted)}
+    .actions{display:flex;gap:.4rem}
+
+    .status{position:absolute;left:12px;bottom:12px;padding:.45rem .7rem;background:rgba(0,0,0,.45);border:1px solid rgba(255,255,255,.12);backdrop-filter:blur(6px);border-radius:10px;color:var(--muted);z-index:4}
+
+    .toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:#0c1928;border:1px solid rgba(255,255,255,.2);padding:.6rem .9rem;border-radius:999px;box-shadow:var(--shadow);opacity:0;pointer-events:none;transition:opacity .2s ease}
+    .toast.show{opacity:1}
+
+    .hidden-ui header,.hidden-ui .status{opacity:0;pointer-events:none}
+
+    /* Responsive tweaks */
+    @media (max-width: 840px){
+      :root{--header-h:64px}
+      .brand h1{display:none}
+      .btn span{display:none}
+      .btn::after{content:attr(data-icon);}
+      .drawer{inset:var(--header-h) 0 0 0;width:auto;border-left:none;border-top:1px solid rgba(255,255,255,.08);transform:translateY(100%)}
+      .drawer.open{transform:translateY(0)}
+    }
+    /* === Mobile burger & menu === */
+  .burger{display:none; align-items:center; justify-content:center; width:44px; height:44px; border-radius:12px; background:#0c1928; color:var(--text); border:1px solid rgba(255,255,255,.1); cursor:pointer}
+  .burger:hover{border-color:rgba(255,255,255,.25)}
+
+  .mobile-menu{position:fixed; inset:0; background:rgba(3,8,14,.5); backdrop-filter:blur(8px); opacity:0; pointer-events:none; transition:opacity .2s ease; z-index:8}
+  .mobile-menu.open{opacity:1; pointer-events:auto}
+  .mm-panel{position:absolute; left:8px; right:8px; bottom:calc(8px + env(safe-area-inset-bottom)); background:#0c1928; border:1px solid rgba(255,255,255,.14); border-radius:16px; box-shadow:var(--shadow); max-height:80vh; overflow:auto}
+  .mm-header{display:flex; align-items:center; justify-content:space-between; gap:.6rem; padding:.9rem 1rem; border-bottom:1px solid rgba(255,255,255,.08); color:var(--muted)}
+  .mm-close{background:transparent; border:1px solid rgba(255,255,255,.15); color:var(--text); border-radius:10px; padding:.3rem .6rem; cursor:pointer}
+  .mm-list{display:flex; flex-direction:column; padding:.4rem}
+  .mm-item{appearance:none; background:#0f1b2b; color:var(--text); border:1px solid rgba(255,255,255,.12); border-radius:12px; padding:.9rem 1rem; margin:.35rem; text-align:left; font-weight:600; cursor:pointer}
+  .mm-item:active{transform:translateY(1px)}
+  .mm-safe{height:calc(env(safe-area-inset-bottom));}
+
+  @media (max-width: 840px){
+    .controls{display:none}
+    .burger{display:inline-flex}
+  }
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header>
+    <div class="brand"><span class="dot"></span><h1>Canva Presenter</h1></div>
+    <button class="burger" id="burgerBtn" title="Меню">☰</button>
+    <div class="bar">
+      <div class="input">
+        <input id="urlInput" type="url" placeholder="Вставьте ссылку на Canva (например, https://www.canva.com/design/DA-XXXX/view)" autocomplete="off" />
+        <button class="paste" id="pasteBtn" title="Вставить из буфера">⎘</button>
+        <button class="go" id="loadBtn" title="Загрузить">Показать</button>
+      </div>
+      <div class="controls">
+        <button class="btn" id="modeBtn" title="Переключить режим View/Present"><span>Режим: View</span></button>
+        <button class="btn" id="saveBtn" title="Сохранить текущую презентацию (в памяти браузера)" data-icon="★"><span>Сохранить</span></button>
+        <button class="btn" id="listBtn" title="Открыть список сохранённых" data-icon="☰"><span>Список</span></button>
+        <button class="btn" id="copyBtn" title="Скопировать текущую ссылку" data-icon="⧉"><span>Копия ссылки</span></button>
+        <button class="btn" id="hideBtn" title="Скрыть/показать панель управления (H)" data-icon="⌄"><span>Скрыть UI</span></button>
+        <button class="btn accent" id="fsBtn" title="Во весь экран (F)" data-icon="⛶"><span>Fullscreen</span></button>
+        <button class="btn gold" id="helpBtn" title="Подсказка" data-icon="?">Справка</button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="stage">
+      <div class="frame" id="frame">
+        <iframe id="player" title="Canva Presentation" loading="lazy" allow="fullscreen; autoplay; clipboard-write" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe>
+      </div>
+      <div class="status" id="status">Готово. Вставьте ссылку на дизайн Canva и нажмите «Показать».</div>
+    </div>
+  </main>
+
+  <aside class="drawer" id="drawer">
+    <h3>Сохранённые презентации</h3>
+    <div class="list" id="savedList"></div>
+  </aside>
+
+  <div class="toast" id="toast"></div>
+  <div class="mobile-menu" id="mobileMenu" aria-hidden="true">
+    <div class="mm-panel">
+      <div class="mm-header"><b>Меню</b><button class="mm-close" id="mmClose" title="Закрыть">×</button></div>
+      <div class="mm-list" id="mmList"></div>
+      <div class="mm-safe"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const qs = s=>document.querySelector(s);
+  const app = qs('#app');
+  const player = qs('#player');
+  const statusEl = qs('#status');
+  const urlInput = qs('#urlInput');
+  const loadBtn = qs('#loadBtn');
+  const pasteBtn = qs('#pasteBtn');
+  const saveBtn = qs('#saveBtn');
+  const listBtn = qs('#listBtn');
+  const copyBtn = qs('#copyBtn');
+  const fsBtn = qs('#fsBtn');
+  const modeBtn = qs('#modeBtn');
+  const hideBtn = qs('#hideBtn');
+  const drawer = qs('#drawer');
+  const savedList = qs('#savedList');
+  const helpBtn = qs('#helpBtn');
+  const toast = qs('#toast');
+  const burgerBtn = qs('#burgerBtn');
+  const mobileMenu = qs('#mobileMenu');
+  const mmList = qs('#mmList');
+  const mmClose = qs('#mmClose');
+
+  const LS_LAST = 'canvaPresenter:last';
+  const LS_SAVED = 'canvaPresenter:saved';
+  const LS_MODE = 'canvaPresenter:mode';
+
+  const state = {
+    mode: localStorage.getItem(LS_MODE) || 'view', // 'view' | 'present'
+    current: null,
+    saved: []
+  };
+
+  function showToast(msg){
+    toast.textContent = msg; toast.classList.add('show');
+    clearTimeout(showToast.t); showToast.t = setTimeout(()=>toast.classList.remove('show'), 1500);
+  }
+
+  function setStatus(msg, ok=false){
+    statusEl.textContent = msg; statusEl.style.color = ok? 'var(--ok)' : 'var(--muted)';
+  }
+
+  function isCanvaUrl(u){
+    try{
+      const url = new URL(u);
+      return /(^|\.)canva\.com$/.test(url.hostname) && url.pathname.includes('/design/');
+    }catch{ return false; }
+  }
+
+  function extractDesignId(u){
+    try{
+      const url = new URL(u);
+      const m = url.pathname.match(/\/design\/([A-Za-z0-9_-]+)/);
+      return m? m[1] : null;
+    }catch{ return null; }
+  }
+
+  function buildEmbed(u, mode){
+    // Accepts any typical Canva share url and returns a safe embed url.
+    const id = extractDesignId(u);
+    if(!id) return null;
+    const pathMode = mode === 'present' ? 'present' : 'view';
+    return `https://www.canva.com/design/${id}/${pathMode}?embed`;
+  }
+
+  function updateModeLabel(){
+    modeBtn.innerHTML = `<span>Режим: ${state.mode === 'present' ? 'Present' : 'View'}</span>`;
+    modeBtn.setAttribute('data-icon', state.mode === 'present' ? '▶' : '☰');
+  }
+
+  function loadFromInput(){
+    const raw = urlInput.value.trim();
+    if(!raw){ showToast('Вставьте ссылку на Canva'); urlInput.focus(); return; }
+    if(!isCanvaUrl(raw)){
+      setStatus('Это не похоже на ссылку Canva. Нужен адрес вида canva.com/design/...');
+      showToast('Неверная ссылка'); return;
+    }
+    const embed = buildEmbed(raw, state.mode);
+    if(!embed){ setStatus('Не удалось распознать ID дизайна.'); return; }
+    player.src = embed;
+    state.current = { url: raw, embed, id: extractDesignId(raw), ts: Date.now() };
+    localStorage.setItem(LS_LAST, JSON.stringify(state.current));
+    setStatus('Загружено. Можно показывать! ✔', true);
+  }
+
+  function restoreLast(){
+    try{
+      const last = JSON.parse(localStorage.getItem(LS_LAST)||'null');
+      if(last && last.url){
+        urlInput.value = last.url;
+        const embed = buildEmbed(last.url, state.mode) || last.embed;
+        if(embed){ player.src = embed; state.current = { ...last, embed }; setStatus('Восстановлено из памяти браузера. ✔', true); }
+      }
+    }catch{}
+  }
+
+  function renderSaved(){
+    const data = state.saved;
+    savedList.innerHTML = '';
+    if(!data.length){ savedList.innerHTML = '<div class="card"><div><b>Пока пусто</b><br><small>Сохраняйте презентации — и возвращайтесь к ним одним кликом.</small></div></div>'; return; }
+    for(const item of data){
+      const div = document.createElement('div');
+      div.className = 'card';
+      const title = item.title || `Design ${item.id}`;
+      div.innerHTML = `
+        <div>
+          <div><b>${escapeHtml(title)}</b></div>
+          <small>${escapeHtml(item.url)}</small>
+        </div>
+        <div class="actions">
+          <button class="btn" data-act="open">Открыть</button>
+          <button class="btn" data-act="copy">Копия</button>
+          <button class="btn" data-act="del">Удалить</button>
+        </div>`;
+      div.querySelector('[data-act="open"]').onclick = ()=>{
+        urlInput.value = item.url; loadFromInput();
+        closeDrawer();
+      };
+      div.querySelector('[data-act="copy"]').onclick = async ()=>{
+        await navigator.clipboard.writeText(item.url); showToast('Ссылка скопирована');
+      };
+      div.querySelector('[data-act="del"]').onclick = ()=>{
+        state.saved = state.saved.filter(x=>x.id!==item.id);
+        persistSaved(); renderSaved();
+      };
+      savedList.appendChild(div);
+    }
+  }
+
+  function persistSaved(){
+    localStorage.setItem(LS_SAVED, JSON.stringify(state.saved));
+  }
+  function loadSaved(){
+    try{ state.saved = JSON.parse(localStorage.getItem(LS_SAVED)||'[]') }catch{ state.saved=[] }
+  }
+
+  function openDrawer(){ drawer.classList.add('open'); renderSaved(); }
+  function closeDrawer(){ drawer.classList.remove('open') }
+
+  function toggleUI(){ app.classList.toggle('hidden-ui'); }
+
+  function escapeHtml(s){ return s.replace(/[&<>"']/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#39;"})[m]) }
+
+  // Mobile menu helpers
+  function openMM(){ buildMobileMenu(); mobileMenu.classList.add('open'); mobileMenu.setAttribute('aria-hidden','false'); }
+  function closeMM(){ mobileMenu.classList.remove('open'); mobileMenu.setAttribute('aria-hidden','true'); }
+  function buildMobileMenu(){
+    if(!mmList) return;
+    mmList.innerHTML='';
+    const items = [
+      {label: `Переключить режим (${state.mode==='present'?'Present → View':'View → Present'})`, act: ()=>modeBtn.click()},
+      {label: 'Сохранить текущую', act: ()=>saveBtn.click()},
+      {label: 'Открыть список сохранённых', act: ()=>listBtn.click()},
+      {label: 'Скопировать текущую ссылку', act: ()=>copyBtn.click()},
+      {label: 'Скрыть/показать UI', act: ()=>hideBtn.click()},
+      {label: 'Во весь экран', act: ()=>fsBtn.click()},
+      {label: 'Справка', act: ()=>helpBtn.click()},
+    ];
+    for(const it of items){ const b=document.createElement('button'); b.className='mm-item'; b.textContent=it.label; b.onclick=()=>{ it.act(); closeMM(); }; mmList.appendChild(b); }
+  }
+
+  // Event wiring
+  loadBtn.onclick = loadFromInput;
+  urlInput.addEventListener('keydown', e=>{ if(e.key==='Enter'){ loadFromInput(); } });
+
+  pasteBtn.onclick = async ()=>{
+    try{ const t = await navigator.clipboard.readText(); if(t){ urlInput.value = t.trim(); showToast('Вставлено'); loadFromInput(); } }
+    catch{ showToast('Нет доступа к буферу'); }
+  };
+
+  saveBtn.onclick = ()=>{
+    if(!state.current){ showToast('Сначала загрузите презентацию'); return; }
+    const title = prompt('Название для списка (необязательно):', '');
+    const id = state.current.id;
+    if(state.saved.some(x=>x.id===id)){ showToast('Уже в списке'); return; }
+    state.saved.unshift({ id, url: state.current.url, title: title||'', added: Date.now() });
+    persistSaved(); renderSaved(); showToast('Сохранено');
+  };
+
+  listBtn.onclick = ()=>{ drawer.classList.toggle('open'); renderSaved(); };
+
+  copyBtn.onclick = async ()=>{
+    const raw = urlInput.value.trim(); if(!raw){ showToast('Нет ссылки'); return; }
+    try{ await navigator.clipboard.writeText(raw); showToast('Скопировано'); }catch{ showToast('Не удалось скопировать'); }
+  };
+
+  fsBtn.onclick = ()=>{
+    const el = document.documentElement; const req = el.requestFullscreen || el.webkitRequestFullscreen || el.msRequestFullscreen;
+    req && req.call(el);
+  };
+
+  modeBtn.onclick = ()=>{
+    state.mode = state.mode === 'view' ? 'present' : 'view';
+    localStorage.setItem(LS_MODE, state.mode);
+    updateModeLabel();
+    // if something loaded — rebuild embed
+    if(state.current){ const embed = buildEmbed(state.current.url, state.mode); if(embed){ player.src = embed; setStatus('Переключён режим. ✔', true); } }
+  };
+
+  hideBtn.onclick = toggleUI;
+
+  burgerBtn && (burgerBtn.onclick = ()=> openMM());
+  mobileMenu && mobileMenu.addEventListener('click', (e)=>{ if(e.target===mobileMenu) closeMM(); });
+  mmClose && (mmClose.onclick = ()=> closeMM());
+
+  helpBtn.onclick = ()=>{
+    alert(
+`Как использовать:\n\n1) Откройте в Canva свою презентацию → Поделиться → Скопировать ссылку для просмотра.\n2) Вставьте ссылку сюда и нажмите «Показать».\n3) При необходимости переключите режим View/Present.\n4) Кнопка ★ «Сохранить» — добавляет презентацию в локальный список.\n5) На смартфоне всё работает — панель автоматически упрощается.\n\nГорячие клавиши:\nEnter — Показать,  Ctrl/Cmd+S — Сохранить,  F — Fullscreen,  H — Скрыть/показать UI.`);
+  };
+
+  document.addEventListener('keydown', (e)=>{
+    if((e.ctrlKey||e.metaKey) && e.key.toLowerCase()==='s'){ e.preventDefault(); saveBtn.click(); }
+    else if(e.key.toLowerCase()==='f'){ e.preventDefault(); fsBtn.click(); }
+    else if(e.key.toLowerCase()==='h'){ e.preventDefault(); hideBtn.click(); }
+    else if(e.key==='Escape' && mobileMenu && mobileMenu.classList.contains('open')){ e.preventDefault(); closeMM(); }
+  });
+
+  // Init
+  updateModeLabel();
+  loadSaved();
+  restoreLast();
+})();
+</script>
+</body>
+</html>
